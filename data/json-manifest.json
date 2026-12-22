@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "parserHash": "0cc11d7028918ed67d706e82f82019aba8a4c8bd7a7d64a9c14455185b5815f0",
+  "parserHash": "936cd3866d1fb3a0b822e86e5a982c4e457363e6d0cb7b1ab2294158ec55b8ea",
   "files": {
     "2025/07/114.07.01-31屏榮大溪半成品報廢管理表.xlsx": {
       "json": "data-json/2025/07/114.07.01-31屏榮大溪半成品報廢管理表.json",
@@ -392,6 +392,11 @@
       "sourceSha256": "23c5576af2cfe3c69bddd15a7296c7adbdc901f20dd616053ff9236b9bc88e56",
       "jsonBytes": 106681
     },
+    "2026/10/115.1001-31屏榮大溪廠半成品生產管理日報.xlsx": {
+      "json": "data-json/2026/10/115.1001-31屏榮大溪廠半成品生產管理日報.json",
+      "sourceSha256": "ffe364ccde6652e30b01a099d7a6e5213078cb8f779968c830389c24f95e72a5",
+      "jsonBytes": 3672302
+    },
     "2026/10/【JFM指導】大溪廠生產管理報表20261006-12.xlsx": {
       "json": "data-json/2026/10/【JFM指導】大溪廠生產管理報表20261006-12.json",
       "sourceSha256": "74a20df10473c0cce7cb817250a94bf37df60d67cef50d8471786cb464797e5f",
@@ -412,6 +417,11 @@
       "sourceSha256": "ba35a57affa2fa9387e7aaf5367942edd720f7682d7f67358dc454e70fd195cf",
       "jsonBytes": 130956
     },
+    "2026/11/115.1101-30屏榮大溪廠半成品生產管理日報.xlsx": {
+      "json": "data-json/2026/11/115.1101-30屏榮大溪廠半成品生產管理日報.json",
+      "sourceSha256": "80578808f387b0d373eca0bb29684e5e667e355b6cc40d9981b577d7d7da185b",
+      "jsonBytes": 3808366
+    },
     "2026/11/【JFM指導】大溪廠生產管理報表20261103-09.xlsx": {
       "json": "data-json/2026/11/【JFM指導】大溪廠生產管理報表20261103-09.json",
       "sourceSha256": "b9b33f0175296046696b508c175955c64ce3a9c06b16abb599d91b36f5ba7832",
@@ -431,6 +441,11 @@
       "json": "data-json/2026/11/【JFM指導】大溪廠生產管理報表20261124-30.json",
       "sourceSha256": "fa730681b2f860b16ba6206c0880d44507e1abb948b38ad9d1f44e0fc6ab107c",
       "jsonBytes": 130867
+    },
+    "2026/12/115.1201-17屏榮大溪廠半成品生產管理日報.xlsx": {
+      "json": "data-json/2026/12/115.1201-17屏榮大溪廠半成品生產管理日報.json",
+      "sourceSha256": "c9620e9358f807a33393f48c9e23ee63166259aea8e557a3d054ca4e98378fbb",
+      "jsonBytes": 2563406
     },
     "2026/12/【JFM指導】大溪廠生產管理報表20261201-07.xlsx": {
       "json": "data-json/2026/12/【JFM指導】大溪廠生產管理報表20261201-07.json",
