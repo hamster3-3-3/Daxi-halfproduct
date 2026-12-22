@@ -1610,6 +1610,8 @@ async function loadPreparsedJson(f){
     const r=await fetchWithTimeout(url,{cache:'force-cache'},20000);if(!r.ok)throw Error(r.status);
     const j=await r.json();
     if(j.source!==f||j.sourceSha256!==entry.sourceSha256||['summary','details','halfDetails','reasonWeeks','top20Entries'].some(k=>!Array.isArray(j[k])))throw Error('JSON 格式不符');
+    // 空白日期列僅為報表預留，不能讓它們覆蓋有效資料或變成預設日期。
+    if (isWasteFile(f)) j.summary=j.summary.filter(hasDaxiSummaryData);
     return j;
   }catch(e){console.warn('JSON 讀取失敗，使用 Excel',f,e);return null;}
 }
@@ -1944,6 +1946,10 @@ function shiftISOByMonths(iso, deltaMonths) {
 }
 
 
+function hasDaxiSummaryData(row){
+  return !!row && ['sales','scrapAmt','overuseAmt','scrapRate','overuseRate','topScrapAmt','topOverAmt','sharedAmt'].some(k => Number(row[k]) !== 0 && Number.isFinite(Number(row[k])));
+}
+
 function parseSummaryFromWB(wb, fileName) {
   const sname = wb.SheetNames.find(n => n.replace(/\s+/g,'').includes('日別報廢率總表')) || null;
   if (!sname) return [];
@@ -2039,7 +2045,7 @@ function parseSummaryFromWB(wb, fileName) {
     }
   }
 
-  return out;
+  return out.filter(hasDaxiSummaryData);
 }
 
 
