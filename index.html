@@ -3473,7 +3473,7 @@ function aggregateSeries(rows, metric, gran, start = null, end = null) {
   // - 金額類：bucket 內直接加總
   // - 比率/構成比：bucket 內以「加總後重算」（避免直接平均每日百分比）
   //   scrapRate = sum(scrapAmt)/sum(sales)
-  //   overuseRate = sum(overuseAmt)/sum(sales)
+  //   overuseRate = (sum(overuseAmt) - sum(scrapAmt))/sum(sales)
   //   topScrapShare = sum(topScrapAmt)/sum(scrapAmt)
   //   topOverShare  = sum(topOverAmt)/sum(overuseAmt)
   //   sharedShare   = sum(sharedAmt)/sum(scrapAmt)
@@ -3555,7 +3555,7 @@ function aggregateSeries(rows, metric, gran, start = null, end = null) {
       return (b.sales > 0) ? (b.scrapAmt / b.sales) : null;
     }
     if (metric === 'overuseRate') {
-      return (b.sales > 0) ? (b.overuseAmt / b.sales) : null;
+      return (b.sales > 0) ? ((b.overuseAmt - b.scrapAmt) / b.sales) : null;
     }
     if (metric === 'topScrapShare') {
       return (b.scrapAmt > 0) ? (b.topScrapAmt / b.scrapAmt) : null;
@@ -3616,7 +3616,7 @@ function updateKPICards(srows) {
 
   // 以區間加總後重新計算「整段期間」的比率（避免直接加總每日百分比）
   const scrapRate = (Number.isFinite(totalSales) && totalSales > 0) ? (totalScrapAmt / totalSales) : NaN;
-  const overRate  = (Number.isFinite(totalSales) && totalSales > 0) ? (totalOverAmt  / totalSales) : NaN;
+  const overRate  = (Number.isFinite(totalSales) && totalSales > 0) ? (totalOverAmtB / totalSales) : NaN;
 
   $('kpiSales').textContent = fmtMoney(totalSales);
   $('kpiScrapAmt').textContent = fmtMoney(totalScrapAmt);
@@ -3670,7 +3670,14 @@ function destroyChart(key) {
 }
 
 
-function computeBounds(values, kind) {
+// 超用率只在畫面/分析層扣除報廢率，原始報表及 JSON 欄位保留原值。
+function netOveruseRate(grossRate, scrapRate) {
+  if (grossRate == null || scrapRate == null) return null;
+  const gross = Number(grossRate), scrap = Number(scrapRate);
+  return Number.isFinite(gross) && Number.isFinite(scrap) ? gross - scrap : null;
+}
+
+function computeBounds(values, kind, allowNegative = false) {
   const arr = (values || []).map(Number).filter(v => Number.isFinite(v));
   if (!arr.length) return null;
 
@@ -3687,7 +3694,7 @@ function computeBounds(values, kind) {
   }
 
   // clamp mins (do NOT clamp max for rate; 實際生產率可能 > 100%)
-  if (kind === 'amt' || kind === 'qty' || kind === 'rate') mn = Math.max(0, mn);
+  if (!allowNegative && (kind === 'amt' || kind === 'qty' || kind === 'rate')) mn = Math.max(0, mn);
 
   // ensure sane ordering
   if (mx <= mn) mx = mn + 1;
@@ -3823,7 +3830,7 @@ function renderKPIChart(srows, start, end) {
 
   const s = aggregateSeries(srows, metric, gran, start, end);
   const labels = s.labels;
-  const bounds = computeBounds(s.values, meta.kind);
+  const bounds = computeBounds(s.values, meta.kind, meta.label === '超用率');
 
   const unitText = meta.kind === 'rate' ? '%' : 'NT$';
   const fmtTick = (v) => {
@@ -3912,7 +3919,7 @@ function renderRightChart(srows, start, end) {
 
   const s = aggregateSeries(srows, metricKey, gran, start, end);
   const labels = s.labels;
-  const bounds = computeBounds(s.values, meta.kind);
+  const bounds = computeBounds(s.values, meta.kind, meta.label === '超用率');
 
   let dsLabel = title + (isShare ? '｜構成比' : '｜金額總計');
   if (state.rightMode === 'shared' && isShare) dsLabel = title + '｜構成比(KPI15%)';
@@ -4323,7 +4330,7 @@ function renderItemChart(daily) {
       label: '超用率',
       kind: 'rate',
       unitTitle: '%',
-      get: (r) => r.overuseRate,
+      get: (r) => netOveruseRate(r.overuseRate, r.scrapRate),
       fmt: (v) => fmtPct(v),
       tick: (v) => (Number(v) * 100).toFixed(1) + '%'
     },
@@ -4449,7 +4456,7 @@ if (mode === 'month') {
     return isRate ? (p.sum / p.cnt) : p.sum;
   });
 
-  const bounds = computeBounds(values, m.kind);
+  const bounds = computeBounds(values, m.kind, metric === 'overuseRate');
 
   const ctx = $('itemChart').getContext('2d');
 
@@ -4627,7 +4634,7 @@ function getMayGroupColumns(sortValue){
   if (sort === 'overuseAmt' || sort === 'overuseAmtB' || sort === 'overuseRate') {
     return [
       { label:'超用數', field:'overuseQty', type:'qty' },
-      { label:'超用率', field:'overuseRate', type:'rate' },
+      { label:'超用率', field:'overuseNetRate', type:'rate' },
       { label:'多產額', field:'overuseAmtA', type:'money' },
       { label:'超用額', field:'overuseAmtB', type:'money' }
     ];
@@ -5023,6 +5030,7 @@ function aggregateGroups(drows) {
     o.diffRate = o.order > 0 ? (o.diffQty / o.order) : null;
     o.scrapRate = o.order > 0 ? (o.scrapQty / o.order) : (o.scrapRateDenom > 0 ? o.scrapRateNumer / o.scrapRateDenom : null);
     o.overuseRate = o.order > 0 ? (o.overuseQty / o.order) : (o.overuseRateDenom > 0 ? o.overuseRateNumer / o.overuseRateDenom : null);
+    o.overuseNetRate = netOveruseRate(o.overuseRate, o.scrapRate);
     o.expandRate = o.hasNewDetail ? (o.order > 0 ? (o.expandQty / o.order) : (o.expandRateDenom > 0 ? o.expandRateNumer / o.expandRateDenom : null)) : null;
     o.actualRate = o.hasNewDetail ? (o.order > 0 ? (o.actualQty / o.order) : (o.actualRateDenom > 0 ? o.actualRateNumer / o.actualRateDenom : null)) : null;
     o.refillRateNew = o.hasNewDetail ? (o.order > 0 ? (o.refillQtyNew / o.order) : (o.refillRateDenom > 0 ? o.refillRateNumer / o.refillRateDenom : null)) : null;
@@ -5037,7 +5045,7 @@ function fmtGroupMetricValue(row, key){
   const isRate = state.groupQtyMode === 'rate';
   if (key === 'diff') return isRate ? (row.diffRate == null ? '—' : fmtPct(row.diffRate)) : fmtMoney(row.diffAmt);
   if (key === 'scrap') return isRate ? (row.scrapRate == null ? '—' : fmtPct(row.scrapRate)) : fmtMoney(row.scrapAmt);
-  if (key === 'overuse') return isRate ? (row.overuseRate == null ? '—' : fmtPct(row.overuseRate)) : fmtMoney(row.overuseAmt);
+  if (key === 'overuse') return isRate ? (row.overuseNetRate == null ? '—' : fmtPct(row.overuseNetRate)) : fmtMoney(row.overuseAmt);
   return '—';
 }
 
@@ -5074,7 +5082,7 @@ function applyGroupFilterAndRender(drows) {
   if (sort === 'scrapRate') filtered.sort(byNullable('scrapRate'));
   if (sort === 'overuseAmt') filtered.sort(by('overuseAmtA'));
   if (sort === 'overuseAmtB') filtered.sort(by('overuseAmtB'));
-  if (sort === 'overuseRate') filtered.sort(byNullable('overuseRate'));
+  if (sort === 'overuseRate') filtered.sort(byNullable('overuseNetRate'));
   if (sort === 'refillQty') filtered.sort(isNewLayout ? by('refillQtyNew') : by('refillQty'));
   if (sort === 'refillRateNew') filtered.sort(byNullable('refillRateNew'));
   state.filteredGroups = filtered.slice(0,200);
@@ -5158,6 +5166,7 @@ function aggregateSelectedDailyRows(rows){
     o.refillRateNew = o.refillRateDenom > 0 ? o.refillRateNumer / o.refillRateDenom : (o.order > 0 ? o.refillQtyNew / o.order : null);
     o.scrapRate = o.scrapRateDenom > 0 ? o.scrapRateNumer / o.scrapRateDenom : (o.order > 0 ? o.scrapQty / o.order : null);
     o.overuseRate = o.overuseRateDenom > 0 ? o.overuseRateNumer / o.overuseRateDenom : (o.order > 0 ? o.overuseQty / o.order : null);
+    o.overuseNetRate = netOveruseRate(o.overuseRate, o.scrapRate);
     o.diffRate = o.order > 0 ? o.diffQty / o.order : null;
     delete o.priceSum; delete o.priceN;
   }
@@ -5212,7 +5221,7 @@ function renderItemChart(daily) {
     scrapAmt:{label:'報廢金額', kind:'amt', unitTitle:'NT$', get:r=>r.scrapAmt, fmt:v=>fmtMoney(v), tick:v=>Math.round(Number(v)).toLocaleString('zh-TW')},
     scrapRate:{label:'報廢率', kind:'rate', unitTitle:'%', get:r=>r.scrapRate, fmt:v=>fmtPct(v), tick:v=>(Number(v)*100).toFixed(1)+'%'},
     overuseAmt:{label:'超用金額', kind:'amt', unitTitle:'NT$', get:r=>r.overuseAmt, fmt:v=>fmtMoney(v), tick:v=>Math.round(Number(v)).toLocaleString('zh-TW')},
-    overuseRate:{label:'超用率', kind:'rate', unitTitle:'%', get:r=>r.overuseRate, fmt:v=>fmtPct(v), tick:v=>(Number(v)*100).toFixed(1)+'%'},
+    overuseRate:{label:'超用率', kind:'rate', unitTitle:'%', get:r=>netOveruseRate(r.overuseRate, r.scrapRate), fmt:v=>fmtPct(v), tick:v=>(Number(v)*100).toFixed(1)+'%'},
     refillQty:{label:hasNew?'生產補單量':'補單量', kind:'qty', unitTitle:'數量', get:r=>hasNew?r.refillQtyNew:r.refill, fmt:v=>fmtQtyValue(v), tick:v=>Math.round(Number(v)).toLocaleString('zh-TW')},
     refillRateNew:{label:'補單率', kind:'rate', unitTitle:'%', get:r=>r.refillRateNew, fmt:v=>fmtPct(v), tick:v=>(Number(v)*100).toFixed(1)+'%'}
   };
@@ -5248,7 +5257,7 @@ function renderItemChart(daily) {
   const points = Array.from(buckets.values()).sort((a,b)=>a.d-b.d);
   const labels = points.map(p=>p.label);
   const values = points.map(p => !p.cnt ? null : (m.kind === 'rate' ? p.sum / p.cnt : p.sum));
-  const bounds = computeBounds(values, m.kind);
+  const bounds = computeBounds(values, m.kind, metric === 'overuseRate');
   const ctx = $('itemChart').getContext('2d');
   state.charts.item = new Chart(ctx, {type:'line', data:{labels, datasets:[{label:m.label, data:values, borderWidth:3, tension:0.25, spanGaps:true, pointRadius:3, pointHoverRadius:4}]}, options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>`${m.label}：${m.fmt(c.parsed.y)}`}}}, scales:{x:{grid:{display:false}, ticks:{maxRotation:0, autoSkip:true}}, y:{beginAtZero:false, min:bounds?bounds.min:undefined, max:bounds?bounds.max:undefined, title:{display:true,text:m.unitTitle}, ticks:{callback:v=>m.tick(v)}}}}});
 }
@@ -5301,9 +5310,9 @@ function renderDetailTable(daily) {
     if (hasNew && state.detailNewMetricMode === 'expandOutput') {
       tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${isRate?fmtRateValue(r.expandRate):fmtQtyValue(r.expandQty)}</td><td class="text-right mono">${isRate?fmtRateValue(r.actualRate):fmtQtyValue(r.actualQty)}</td><td class="text-right mono">${isRate?fmtRateValue(r.refillRateNew):fmtQtyValue(r.refillQtyNew)}</td><td class="text-right mono">${isRate?fmtRateValue(r.prodRate):fmtQtyValue(r.output)}</td><td class="whitespace-nowrap">${getOutputSourceLabel(r)}</td>`;
     } else if (hasNew) {
-      tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${isRate?fmtRateValue(r.prodRate):fmtQtyValue(r.output)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.overuseRate):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td><td class="text-right mono">${fmtMoney(overuseAmtBValue(r))}</td><td class="whitespace-nowrap">${getOutputSourceLabel(r)}</td>`;
+      tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${isRate?fmtRateValue(r.prodRate):fmtQtyValue(r.output)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtPct(netOveruseRate(r.overuseRate, r.scrapRate)):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td><td class="text-right mono">${fmtMoney(overuseAmtBValue(r))}</td><td class="whitespace-nowrap">${getOutputSourceLabel(r)}</td>`;
     } else {
-      tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${fmtQtyValue(r.output)}</td><td class="text-right mono">${fmtQtyValue(r.refill)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${r.prodRate==null?'—':fmtPct(r.prodRate)}</td><td class="text-right mono">${isRate?fmtRateValue(r.diffRate):fmtQtyValue(r.diffQty)}</td><td class="text-right mono">${fmtMoney(r.diffAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.overuseRate):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td>`;
+      tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${fmtQtyValue(r.output)}</td><td class="text-right mono">${fmtQtyValue(r.refill)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${r.prodRate==null?'—':fmtPct(r.prodRate)}</td><td class="text-right mono">${isRate?fmtRateValue(r.diffRate):fmtQtyValue(r.diffQty)}</td><td class="text-right mono">${fmtMoney(r.diffAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtPct(netOveruseRate(r.overuseRate, r.scrapRate)):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td>`;
     }
     tbody.appendChild(tr);
   }
@@ -5335,9 +5344,9 @@ function exportSelectedCsv() {
     if (hasNew && state.detailNewMetricMode === 'expandOutput') {
       arr = [r.date, esc(r.product), esc(r.semi), val(r.price,'qty'), val(r.order,'qty'), isRate?val(r.expandRate,'rate'):val(r.expandQty,'qty'), isRate?val(r.actualRate,'rate'):val(r.actualQty,'qty'), isRate?val(r.refillRateNew,'rate'):val(r.refillQtyNew,'qty'), isRate?val(r.prodRate,'rate'):val(r.output,'qty'), esc(getOutputSourceLabel(r))];
     } else if (hasNew) {
-      arr = [r.date, esc(r.product), esc(r.semi), val(r.price,'qty'), val(r.order,'qty'), isRate?val(r.prodRate,'rate'):val(r.output,'qty'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(r.overuseRate,'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money'), val(overuseAmtBValue(r),'money'), esc(getOutputSourceLabel(r))];
+      arr = [r.date, esc(r.product), esc(r.semi), val(r.price,'qty'), val(r.order,'qty'), isRate?val(r.prodRate,'rate'):val(r.output,'qty'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(netOveruseRate(r.overuseRate, r.scrapRate),'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money'), val(overuseAmtBValue(r),'money'), esc(getOutputSourceLabel(r))];
     } else {
-      arr = [r.date, esc(r.product), esc(r.semi), val(r.order,'qty'), val(r.output,'qty'), val(r.refill,'qty'), val(r.price,'qty'), val(r.prodRate,'rate'), isRate?val(r.diffRate,'rate'):val(r.diffQty,'qty'), val(r.diffAmt,'money'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(r.overuseRate,'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money')];
+      arr = [r.date, esc(r.product), esc(r.semi), val(r.order,'qty'), val(r.output,'qty'), val(r.refill,'qty'), val(r.price,'qty'), val(r.prodRate,'rate'), isRate?val(r.diffRate,'rate'):val(r.diffQty,'qty'), val(r.diffAmt,'money'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(netOveruseRate(r.overuseRate, r.scrapRate),'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money')];
     }
     lines.push(arr.join(','));
   }
@@ -5959,9 +5968,9 @@ init();
       if (hasNew && state.detailNewMetricMode === 'expandOutput') {
         tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${isRate?fmtRateValue(r.expandRate):fmtQtyValue(r.expandQty)}</td><td class="text-right mono">${isRate?fmtRateValue(r.actualRate):fmtQtyValue(r.actualQty)}</td><td class="text-right mono">${isRate?fmtRateValue(r.refillRateNew):fmtQtyValue(r.refillQtyNew)}</td><td class="text-right mono">${isRate?fmtRateValue(r.prodRate):fmtQtyValue(r.output)}</td>${showSource ? `<td class="whitespace-nowrap">${sourceLabel(r)}</td>` : ''}`;
       } else if (hasNew) {
-        tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${isRate?fmtRateValue(r.prodRate):fmtQtyValue(r.output)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.overuseRate):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td>${showSource ? `<td class="whitespace-nowrap">${sourceLabel(r)}</td>` : ''}`;
+        tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${isRate?fmtRateValue(r.prodRate):fmtQtyValue(r.output)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtPct(netOveruseRate(r.overuseRate, r.scrapRate)):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td>${showSource ? `<td class="whitespace-nowrap">${sourceLabel(r)}</td>` : ''}`;
       } else {
-        tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${fmtQtyValue(r.output)}</td><td class="text-right mono">${fmtQtyValue(r.refill)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${r.prodRate==null?'—':fmtPct(r.prodRate)}</td><td class="text-right mono">${isRate?fmtRateValue(r.diffRate):fmtQtyValue(r.diffQty)}</td><td class="text-right mono">${fmtMoney(r.diffAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.overuseRate):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td>`;
+        tr.innerHTML = `<td class="mono">${r.date}</td><td>${escapeHTML(r.product)}</td><td class="muted">${escapeHTML(r.semi)}</td><td class="text-right mono">${fmtQtyValue(r.order)}</td><td class="text-right mono">${fmtQtyValue(r.output)}</td><td class="text-right mono">${fmtQtyValue(r.refill)}</td><td class="text-right mono">${r.price==null?'—':fmtUnitPrice(r.price)}</td><td class="text-right mono">${r.prodRate==null?'—':fmtPct(r.prodRate)}</td><td class="text-right mono">${isRate?fmtRateValue(r.diffRate):fmtQtyValue(r.diffQty)}</td><td class="text-right mono">${fmtMoney(r.diffAmt)}</td><td class="text-right mono">${isRate?fmtRateValue(r.scrapRate):fmtQtyValue(r.scrapQty)}</td><td class="text-right mono">${fmtMoney(r.scrapAmt)}</td><td class="text-right mono">${isRate?fmtPct(netOveruseRate(r.overuseRate, r.scrapRate)):fmtQtyValue(r.overuseQty)}</td><td class="text-right mono">${fmtMoney(r.overuseAmt)}</td>`;
       }
       tbody.appendChild(tr);
     }
@@ -6026,7 +6035,7 @@ init();
     if (sort === 'scrapAmt') filtered.sort(by('scrapAmt'));
     if (sort === 'scrapRate') filtered.sort(byNullable('scrapRate'));
     if (sort === 'overuseAmt') filtered.sort(by('overuseAmt'));
-    if (sort === 'overuseRate') filtered.sort(byNullable('overuseRate'));
+    if (sort === 'overuseRate') filtered.sort(byNullable('overuseNetRate'));
     if (sort === 'refillQty') filtered.sort(isNewLayout ? by('refillQtyNew') : by('refillQty'));
   if (sort === 'refillRateNew') filtered.sort(byNullable('refillRateNew'));
 
@@ -6099,10 +6108,10 @@ init();
         arr = [r.date, esc(r.product), esc(r.semi), val(r.price,'qty'), val(r.order,'qty'), isRate?val(r.expandRate,'rate'):val(r.expandQty,'qty'), isRate?val(r.actualRate,'rate'):val(r.actualQty,'qty'), isRate?val(r.refillRateNew,'rate'):val(r.refillQtyNew,'qty'), isRate?val(r.prodRate,'rate'):val(r.output,'qty')];
         arr.push(esc(sourceLabel(r)));
       } else if (hasNew) {
-        arr = [r.date, esc(r.product), esc(r.semi), val(r.price,'qty'), val(r.order,'qty'), isRate?val(r.prodRate,'rate'):val(r.output,'qty'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(r.overuseRate,'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money')];
+        arr = [r.date, esc(r.product), esc(r.semi), val(r.price,'qty'), val(r.order,'qty'), isRate?val(r.prodRate,'rate'):val(r.output,'qty'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(netOveruseRate(r.overuseRate, r.scrapRate),'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money')];
         arr.push(esc(sourceLabel(r)));
       } else {
-        arr = [r.date, esc(r.product), esc(r.semi), val(r.order,'qty'), val(r.output,'qty'), val(r.refill,'qty'), val(r.price,'qty'), val(r.prodRate,'rate'), isRate?val(r.diffRate,'rate'):val(r.diffQty,'qty'), val(r.diffAmt,'money'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(r.overuseRate,'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money')];
+        arr = [r.date, esc(r.product), esc(r.semi), val(r.order,'qty'), val(r.output,'qty'), val(r.refill,'qty'), val(r.price,'qty'), val(r.prodRate,'rate'), isRate?val(r.diffRate,'rate'):val(r.diffQty,'qty'), val(r.diffAmt,'money'), isRate?val(r.scrapRate,'rate'):val(r.scrapQty,'qty'), val(r.scrapAmt,'money'), isRate?val(netOveruseRate(r.overuseRate, r.scrapRate),'rate'):val(r.overuseQty,'qty'), val(r.overuseAmt,'money')];
       }
       lines.push(arr.join(','));
     }
