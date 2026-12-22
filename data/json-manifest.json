@@ -426,6 +426,21 @@
       "json": "data-json/2026/11/【JFM指導】大溪廠生產管理報表20261117-23.json",
       "sourceSha256": "3be3b9ff5abb58a2f91f583a87bfe0de9982dbd074dbbefb2e497b08aafdbc42",
       "jsonBytes": 106968
+    },
+    "2026/11/【JFM指導】大溪廠生產管理報表20261124-30.xlsx": {
+      "json": "data-json/2026/11/【JFM指導】大溪廠生產管理報表20261124-30.json",
+      "sourceSha256": "fa730681b2f860b16ba6206c0880d44507e1abb948b38ad9d1f44e0fc6ab107c",
+      "jsonBytes": 130867
+    },
+    "2026/12/【JFM指導】大溪廠生產管理報表20261201-07.xlsx": {
+      "json": "data-json/2026/12/【JFM指導】大溪廠生產管理報表20261201-07.json",
+      "sourceSha256": "7fb7eee0dc04c1fa92a0d2059916cde2193d486d3022e6aef9adcb07bdccfd99",
+      "jsonBytes": 35604
+    },
+    "2026/12/【JFM指導】大溪廠生產管理報表20261208-14.xlsx": {
+      "json": "data-json/2026/12/【JFM指導】大溪廠生產管理報表20261208-14.json",
+      "sourceSha256": "6c3901626d180309a9751fb7999beab0fdb2ff2665a98621ef944582f8930e9a",
+      "jsonBytes": 59455
     }
   }
 }
